@@ -1,0 +1,45 @@
+// Written for SPEC.md Appendix B and NOT run against an emulator.
+// Review and test before launch.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function sessionDoc(code) {
+      return get(/databases/$(database)/documents/sessions/$(code));
+    }
+
+    match /sessions/{code} {
+      allow create: if request.auth != null
+        && code.matches('[A-Z0-9]{5}')
+        && request.resource.data.keys().hasOnly(['ownerUid', 'createdAt', 'expiresAt', 'open'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.open == true
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time;
+      allow read: if request.auth != null && resource.data.ownerUid == request.auth.uid;
+      allow update: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['open']);
+      allow delete: if request.auth != null && resource.data.ownerUid == request.auth.uid;
+
+      match /signups/{id} {
+        allow create: if sessionDoc(code).data.open == true
+          && sessionDoc(code).data.expiresAt > request.time
+          && request.resource.data.keys().hasOnly(['name', 'gender', 'rating', 'createdAt', 'expiresAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 40
+          && request.resource.data.gender in ['', 'F', 'M', 'O']
+          && request.resource.data.rating is int
+          && request.resource.data.rating >= 1
+          && request.resource.data.rating <= 5
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.expiresAt is timestamp
+          && request.resource.data.expiresAt <= request.time + duration.value(7, 'd');
+        allow read, delete: if request.auth != null
+          && sessionDoc(code).data.ownerUid == request.auth.uid;
+        allow update: if false;
+      }
+    }
+  }
+}
